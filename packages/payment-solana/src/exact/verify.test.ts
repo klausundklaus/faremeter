@@ -216,10 +216,10 @@ await t.test("isValidTransaction", async (t) => {
   );
 
   await t.test(
-    "rejects transaction with more than 5 instructions",
+    "rejects transaction with more than 6 instructions",
     async (t) => {
       const f = await createFixtures();
-      const extras = Array.from({ length: 3 }, (_, i) => makeLighthouseIx([i]));
+      const extras = Array.from({ length: 4 }, (_, i) => makeLighthouseIx([i]));
       const txMsg = buildTxMessage(
         [f.computeLimitIx, f.computePriceIx, f.transferIx, ...extras],
         f.facilitator,

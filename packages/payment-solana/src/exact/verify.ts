@@ -15,6 +15,13 @@ import {
   type Instruction,
 } from "@solana/kit";
 import { PaymentRequirementsExtra } from "./facilitator";
+import {
+  LIGHT_TOKEN_PROGRAM_ADDRESS,
+  isLightTokenInstruction,
+  isLightTokenAtaCreation,
+  verifyLightTokenTransfer,
+  findLightTokenAta,
+} from "./light-token";
 import { logger } from "./logger";
 
 const LIGHTHOUSE_PROGRAM_ADDRESS = address(
@@ -139,7 +146,7 @@ export async function isValidTransaction(
 
   const instructions = transactionMessage.instructions;
 
-  if (instructions.length < 3 || instructions.length > 5) {
+  if (instructions.length < 3 || instructions.length > 6) {
     return false;
   }
 
@@ -172,6 +179,59 @@ export async function isValidTransaction(
     }
   }
 
+  // Determine if this is a Light Token transaction
+  if (isLightTokenInstruction(ix2)) {
+    let transferIx: Instruction;
+    let trailingInstructions: Instruction[];
+
+    if (isLightTokenAtaCreation(ix2)) {
+      // ix[2] is ATA creation, ix[3] must be the transfer
+      if (rest.length < 1 || !rest[0]) {
+        logger.error("Light Token ATA creation without following transfer");
+        return false;
+      }
+
+      // Verify the ATA creation fee payer is not the facilitator
+      if (ix2.accounts && ix2.accounts.length >= 3) {
+        if (ix2.accounts[2]!.address === facilitatorAddress) {
+          logger.error(
+            "Dropping Light Token ATA creation where facilitator is fee_payer",
+          );
+          return false;
+        }
+      }
+
+      transferIx = rest[0];
+      trailingInstructions = rest.slice(1);
+    } else {
+      transferIx = ix2;
+      trailingInstructions = rest;
+    }
+
+    if (!trailingInstructions.every(isLighthouseInstruction)) {
+      logger.error(
+        "Dropping transaction with non-Lighthouse trailing instructions",
+      );
+      return false;
+    }
+
+    const lightDestination = await findLightTokenAta(
+      address(paymentRequirements.payTo),
+      address(paymentRequirements.asset),
+    );
+
+    const payer = await verifyLightTokenTransfer(
+      transferIx,
+      BigInt(paymentRequirements.amount),
+      address(paymentRequirements.asset),
+      lightDestination,
+      address(facilitatorAddress),
+    );
+    if (!payer) return false;
+    return { payer };
+  }
+
+  // Standard SPL Token path
   if (!rest.every(isLighthouseInstruction)) {
     logger.error(
       "Dropping transaction with non-Lighthouse trailing instructions",
